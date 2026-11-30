@@ -129,7 +129,7 @@ CoverageServer::on_shutdown(const rclcpp_lifecycle::State &)
 
 
 void CoverageServer::getPreemptedGoalIfRequested(
-  typename std::shared_ptr<const typename ComputeCoveragePath::Goal> goal)
+  typename std::shared_ptr<const typename ComputeCoveragePath::Goal> & goal)
 {
   if (action_server_->is_preempt_requested()) {
     goal = action_server_->accept_pending_goal();
@@ -137,7 +137,7 @@ void CoverageServer::getPreemptedGoalIfRequested(
 }
 
 bool CoverageServer::validateGoal(
-  typename std::shared_ptr<const typename ComputeCoveragePath::Goal> req)
+  typename std::shared_ptr<const typename ComputeCoveragePath::Goal> & req)
 {
   getPreemptedGoalIfRequested(req);
   if (req->generate_path && !req->generate_route) {
@@ -175,6 +175,7 @@ void CoverageServer::computeCoveragePath()
     RCLCPP_WARN(get_logger(), "Goal contained invalid configurations!");
     result->error_code = ComputeCoveragePath::Result::INVALID_REQUEST;
     action_server_->terminate_current(result);
+    return;
   }
 
   try {
