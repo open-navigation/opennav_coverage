@@ -12,14 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <thread>
 
 #include "gtest/gtest.h"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "opennav_coverage/coverage_server.hpp"
 #include "tf2/utils.hpp"
+#include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "ament_index_cpp/get_package_share_directory.hpp"
 
 // Luckily, F2C has very high test coverage so we only need to test what we touch
@@ -31,6 +34,8 @@ public:
   ~RosLockGuard() {rclcpp::shutdown();}
 };
 RosLockGuard g_rclcpp;
+
+using namespace std::chrono_literals;  // NOLINT
 
 namespace opennav_coverage
 {
@@ -101,6 +106,73 @@ TEST(ServerTest, testUtils)
   EXPECT_TRUE(node->validateGoalShim(req));
   req->generate_route = false;
   EXPECT_FALSE(node->validateGoalShim(req));
+}
+
+TEST(ServerTest, testInvalidRequestRejected)
+{
+  auto node = std::make_shared<ServerShim>();
+  rclcpp_lifecycle::State state;
+  node->configure(state);
+  node->activate(state);
+  auto node_thread = std::make_unique<nav2::NodeThread>(node);
+
+  // Every planning run publishes the field boundary
+  auto client_node = std::make_shared<rclcpp::Node>("my_node_invalid");
+  int boundaries = 0;
+  auto sub = client_node->create_subscription<geometry_msgs::msg::PolygonStamped>(
+    "coverage_server/field_boundary", rclcpp::QoS(10),
+    [&](geometry_msgs::msg::PolygonStamped::ConstSharedPtr) {boundaries++;});
+  while (node->count_subscribers("coverage_server/field_boundary") == 0) {
+    std::this_thread::sleep_for(10ms);
+  }
+
+  auto action_client =
+    rclcpp_action::create_client<opennav_coverage_msgs::action::ComputeCoveragePath>(
+    client_node, "compute_coverage_path");
+  action_client->wait_for_action_server();
+
+  auto goal_msg = opennav_coverage_msgs::action::ComputeCoveragePath::Goal();
+  goal_msg.use_gml_file = true;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+  const std::filesystem::path share_dir =
+    ament_index_cpp::get_package_share_directory("opennav_coverage");
+#pragma GCC diagnostic pop
+  goal_msg.gml_field = (share_dir / "test_field.xml").string();
+
+  auto send = [&]() {
+      auto future_goal_handle = action_client->async_send_goal(goal_msg);
+      EXPECT_EQ(
+        rclcpp::spin_until_future_complete(client_node, future_goal_handle),
+        rclcpp::FutureReturnCode::SUCCESS);
+      auto future_result = action_client->async_get_result(future_goal_handle.get());
+      EXPECT_EQ(
+        rclcpp::spin_until_future_complete(client_node, future_result),
+        rclcpp::FutureReturnCode::SUCCESS);
+      return future_result.get();
+    };
+
+  goal_msg.generate_route = false;
+  goal_msg.generate_path = true;  // path without route is invalid
+  auto invalid = send();
+  EXPECT_EQ(
+    invalid.result->error_code,
+    opennav_coverage_msgs::action::ComputeCoveragePath::Result::INVALID_REQUEST);
+
+  // Goals run in order, so the rejected one is fully done once this returns
+  goal_msg.generate_path = false;
+  auto valid = send();
+  EXPECT_EQ(valid.code, rclcpp_action::ResultCode::SUCCEEDED);
+
+  rclcpp::executors::SingleThreadedExecutor exec;
+  exec.add_node(client_node);
+  auto deadline = std::chrono::steady_clock::now() + 1s;
+  while (std::chrono::steady_clock::now() < deadline) {
+    exec.spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+  // Only the valid goal was planned
+  EXPECT_EQ(boundaries, 1);
 }
 
 TEST(ServerTest, testServerTransactions)
