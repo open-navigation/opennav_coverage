@@ -172,6 +172,11 @@ inline opennav_coverage_msgs::msg::PathComponents toCoveragePathMsg(
   auto isTravel = [](PathSectionType t) {
       return t == PathSectionType::TURN || t == PathSectionType::HL_SWATH;
     };
+  auto endOf = [](const PathState & state) {
+      PathState end = state;
+      end.point = state.atEnd();
+      return end;
+    };
 
   PathSectionType curr_state = path[0].type;
   if (isSwath(curr_state)) {
@@ -209,7 +214,9 @@ inline opennav_coverage_msgs::msg::PathComponents toCoveragePathMsg(
       curr_turn->poses.push_back(toMsg(path[i], header));
     } else if (prev_turn && now_swath) {
       // Transitioning from a turn to a swath so...
-      // (1) Update new swath starting point
+      // (1) Close the turn at the swath start
+      curr_turn->poses.push_back(toMsg(endOf(path[i - 1]), header));
+      // (2) Update new swath starting point
       curr_swath_start = path[i].point;
     }
 
@@ -227,9 +234,7 @@ inline opennav_coverage_msgs::msg::PathComponents toCoveragePathMsg(
     msg.swaths.push_back(swath);
   } else if (curr_turn) {
     // Keep the end of a trailing turn
-    PathState last = path.back();
-    last.point = path.back().atEnd();
-    curr_turn->poses.push_back(toMsg(last, header));
+    curr_turn->poses.push_back(toMsg(endOf(path.back()), header));
   }
 
   return msg;
@@ -396,13 +401,12 @@ inline void toUpper(std::string & string)
       (void)std::get<0>(curr_row_info)->start;
 
       if (std::get<1>(curr_row_info)) {
-        // Always should be before last -- Turn
+        // Turn after this swath, if any
         (void)std::get<1>(curr_row_info)->poses;
       }
     }
 
-    auto last_row_info = it.getNext();
-    ASSERT(std::get<1>(last_row_info) == nullptr);
+  A plan that starts with a turn (e.g. from a start pose) gives it via getLeadingTurn().
  */
 class PathComponentsIterator
 {
@@ -414,7 +418,12 @@ public:
   explicit PathComponentsIterator(opennav_coverage_msgs::msg::PathComponents & msg)
   : path_components_(msg), idx_(0)
   {
-    if (fabs(path_components_.swaths.size() - path_components_.turns.size()) > 1) {
+    // section_types tells whether the plan starts with a turn
+    const auto & types = path_components_.section_types;
+    lead_ = !types.empty() && types.front() != opennav_coverage_msgs::msg::PathComponents::SWATH;
+    const size_t swaths = path_components_.swaths.size() + lead_;
+    const size_t turns = path_components_.turns.size();
+    if (turns > swaths || turns + 1 < swaths) {
       throw std::runtime_error("PathComponents size not valid for iteration!");
     } else if (!path_components_.contains_turns) {
       throw std::runtime_error("PathComponents cannot be iterated over without turns!");
@@ -449,16 +458,27 @@ public:
   std::pair<opennav_coverage_msgs::msg::Swath *, nav_msgs::msg::Path *>
   getNext()
   {
-    if (idx_ < max_idx_ - 1) {
-      return std::make_pair(&path_components_.swaths[idx_], &path_components_.turns[idx_]);
-    } else {
-      return std::make_pair(&path_components_.swaths[idx_], nullptr);
-    }
+    opennav_coverage_msgs::msg::Swath * swath =
+      idx_ < path_components_.swaths.size() ? &path_components_.swaths[idx_] : nullptr;
+    nav_msgs::msg::Path * turn =
+      (idx_ < max_idx_ && idx_ + lead_ < path_components_.turns.size()) ?
+      &path_components_.turns[idx_ + lead_] : nullptr;
+    return std::make_pair(swath, turn);
+  }
+
+  /**
+   * @brief Get the turn before the first swath
+   * @return The leading turn, or nullptr if the plan starts with a swath
+   */
+  nav_msgs::msg::Path * getLeadingTurn()
+  {
+    return lead_ ? &path_components_.turns[0] : nullptr;
   }
 
   opennav_coverage_msgs::msg::PathComponents & path_components_;
   unsigned int idx_;
   unsigned int max_idx_;
+  unsigned int lead_;
 };
 
 }  // namespace util
