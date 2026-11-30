@@ -284,6 +284,10 @@ RowCoverageServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> para
         robot.setCovWidth(parameter.as_double());
       } else if (name == "default_offset") {
         swath_gen_->setOffset(parameter.as_double());
+      } else if (name == "min_turning_radius") {
+        robot_params_->getRobot().setMinTurningRadius(parameter.as_double());
+      } else if (name == "linear_curv_change") {
+        robot_params_->getRobot().setMaxDiffCurv(parameter.as_double());
       }
     } else if (type == ParameterType::PARAMETER_STRING) {
       if (name == "default_path_type") {
@@ -298,6 +302,8 @@ RowCoverageServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> para
     } else if (type == ParameterType::PARAMETER_BOOL) {
       if (name == "coordinates_in_cartesian_frame") {
         cartesian_frame_ = parameter.as_bool();
+      } else if (name == "order_ids") {
+        order_ids_ = parameter.as_bool();
       }
     } else if (type == ParameterType::PARAMETER_INTEGER) {
       if (name == "default_spiral_n") {
