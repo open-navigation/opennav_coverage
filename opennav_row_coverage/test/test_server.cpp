@@ -173,7 +173,9 @@ TEST(ServerTest, testDynamicParams)
       rclcpp::Parameter("default_custom_order", std::vector<int>{1, 2, 3}),
       rclcpp::Parameter("min_turning_radius", 0.9),
       rclcpp::Parameter("linear_curv_change", 3.5),
-      rclcpp::Parameter("order_ids", false)});
+      rclcpp::Parameter("order_ids", false),
+      rclcpp::Parameter("cruise_velocity", 2.0),
+      rclcpp::Parameter("turn_velocity", 0.5)});
 
   rclcpp::spin_until_future_complete(
     node->get_node_base_interface(),
@@ -187,6 +189,8 @@ TEST(ServerTest, testDynamicParams)
   EXPECT_NEAR(node->robot().getMinTurningRadius(), 0.9, 1e-6);  // stored as curvature
   EXPECT_NEAR(node->robot().getMaxDiffCurv(), 3.5, 1e-9);
   EXPECT_FALSE(node->orderIds());
+  EXPECT_NEAR(node->robot().getCruiseVel(), 2.0, 1e-9);
+  EXPECT_NEAR(node->robot().getTurnVel(), 0.5, 1e-9);
 }
 
 }  // namespace opennav_coverage
