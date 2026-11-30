@@ -97,6 +97,8 @@ The complete set of options are exposed as both dynamic parameters and through t
 | operation_width  | Width of implement or task for coverage  | double |
 | min_turning_radius  | Minimum turning radius for path planning  | double |
 | linear_curv_change  | Max linear curvature change | double |
+| cruise_velocity  | Robot speed along swaths (m/s), used for `task_time` | double |
+| turn_velocity  | Robot speed in turns (m/s), `<= 0` uses `cruise_velocity` | double |
 | default_allow_overlap  | Whether to allow some coverage overlap in final pass to fill space by default. Only for `opennav_coverage`  | bool |
 | default_custom_order  | Default custom order of swaths -> route in CUSTOM mode | `vector<int>` |
 | default_headland_type  | Default headland mode. Option: CONSTANT. Only for `opennav_coverage`  | String |
