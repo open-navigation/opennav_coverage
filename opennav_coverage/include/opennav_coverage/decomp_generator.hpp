@@ -76,6 +76,12 @@ public:
    */
   void setSplitAngle(double angle) {default_split_angle_ = angle;}
 
+  /**
+   * @brief Gets the default mode and split angle, for tests
+   */
+  std::string getMode() {return toString(default_type_);}
+  double getSplitAngle() const {return default_split_angle_;}
+
 protected:
   /**
    * @brief Converts the Decomposition mode into a string for publication
