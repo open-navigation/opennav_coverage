@@ -15,7 +15,7 @@
 #include "gtest/gtest.h"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
-#include "opennav_coverage/coverage_server.hpp"
+#include "opennav_row_coverage/row_coverage_server.hpp"
 #include "tf2/utils.hpp"
 #include "ament_index_cpp/get_package_share_directory.hpp"
 
@@ -38,13 +38,30 @@ public:
   ServerShim()
   : RowCoverageServer()
   {}
+  ~ServerShim()
+  {
+    // Stop the worker thread before members are destroyed
+    if (activated_) {
+      rclcpp_lifecycle::State state;
+      this->on_deactivate(state);
+      this->on_cleanup(state);
+    }
+  }
   void configure(const rclcpp_lifecycle::State & state)
   {
     this->on_configure(state);
     cartesian_frame_ = false;  // Test files in GPS
   }
-  void activate(const rclcpp_lifecycle::State & state) {this->on_activate(state);}
-  void deactivate(const rclcpp_lifecycle::State & state) {this->on_deactivate(state);}
+  void activate(const rclcpp_lifecycle::State & state)
+  {
+    this->on_activate(state);
+    activated_ = true;
+  }
+  void deactivate(const rclcpp_lifecycle::State & state)
+  {
+    this->on_deactivate(state);
+    activated_ = false;
+  }
   void cleanup(const rclcpp_lifecycle::State & state) {this->on_cleanup(state);}
   void shutdown(const rclcpp_lifecycle::State & state) {this->on_shutdown(state);}
 
@@ -52,6 +69,9 @@ public:
   {
     return validateGoal(req);
   }
+
+private:
+  bool activated_{false};
 };
 
 TEST(ServerTest, LifecycleTest)
@@ -74,6 +94,8 @@ TEST(ServerTest, testUtils)
   node->activate(state);
 
   auto req = std::make_shared<typename ComputeCoveragePath::Goal>();
+  EXPECT_FALSE(node->validateGoalShim(req));  // rows need a GML file
+  req->use_gml_file = true;
   EXPECT_TRUE(node->validateGoalShim(req));
   req->generate_route = false;
   EXPECT_FALSE(node->validateGoalShim(req));
@@ -97,8 +119,11 @@ TEST(ServerTest, testServerTransactions)
 
   auto goal_msg = opennav_coverage_msgs::action::ComputeCoveragePath::Goal();
   goal_msg.use_gml_file = true;  // Use file
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
   goal_msg.gml_field =
     ament_index_cpp::get_package_share_directory("opennav_coverage") + "/irregular_test_field.xml";
+#pragma GCC diagnostic pop
 
   auto future_goal_handle = action_client->async_send_goal(goal_msg);
   EXPECT_EQ(
