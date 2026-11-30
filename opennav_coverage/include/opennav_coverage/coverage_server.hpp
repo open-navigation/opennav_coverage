@@ -65,7 +65,7 @@ protected:
    * @param Goal request to validate
    * @return SUCCESS or FAILURE
    */
-  bool validateGoal(typename std::shared_ptr<const typename ComputeCoveragePath::Goal> req);
+  bool validateGoal(typename std::shared_ptr<const typename ComputeCoveragePath::Goal> & req);
 
   /**
    * @brief Gets a preempted goal if immediately requested
@@ -73,7 +73,7 @@ protected:
    * @return SUCCESS or FAILURE
    */
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ComputeCoveragePath::Goal> goal);
+    typename std::shared_ptr<const typename ComputeCoveragePath::Goal> & goal);
 
   /**
    * @brief Configure member variables
