@@ -70,6 +70,9 @@ public:
     return validateGoal(req);
   }
 
+  Robot & robot() {return robot_params_->getRobot();}
+  bool orderIds() const {return order_ids_;}
+
 private:
   bool activated_{false};
 };
@@ -167,7 +170,10 @@ TEST(ServerTest, testDynamicParams)
       rclcpp::Parameter("default_offset", 0.1),
       rclcpp::Parameter("default_spiral_n", 41),
       rclcpp::Parameter("coordinates_in_cartesian_frame", false),
-      rclcpp::Parameter("default_custom_order", std::vector<int>{1, 2, 3})});
+      rclcpp::Parameter("default_custom_order", std::vector<int>{1, 2, 3}),
+      rclcpp::Parameter("min_turning_radius", 0.9),
+      rclcpp::Parameter("linear_curv_change", 3.5),
+      rclcpp::Parameter("order_ids", false)});
 
   rclcpp::spin_until_future_complete(
     node->get_node_base_interface(),
@@ -176,6 +182,11 @@ TEST(ServerTest, testDynamicParams)
   EXPECT_EQ(node->get_parameter("default_swath_type").as_string(), std::string("hi"));
   EXPECT_EQ(node->get_parameter("default_spiral_n").as_int(), 41);
   EXPECT_EQ(node->get_parameter("coordinates_in_cartesian_frame").as_bool(), false);
+
+  // Values are applied, not only stored
+  EXPECT_NEAR(node->robot().getMinTurningRadius(), 0.9, 1e-6);  // stored as curvature
+  EXPECT_NEAR(node->robot().getMaxDiffCurv(), 3.5, 1e-9);
+  EXPECT_FALSE(node->orderIds());
 }
 
 }  // namespace opennav_coverage

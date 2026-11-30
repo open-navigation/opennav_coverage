@@ -79,6 +79,10 @@ public:
     return validateGoal(req);
   }
 
+  Robot & robot() {return robot_params_->getRobot();}
+  DecompGenerator & decompGen() {return *decomp_gen_;}
+  bool defaultGenerateDecomp() const {return default_generate_decomp_;}
+
 private:
   bool activated_{false};
 };
@@ -641,7 +645,12 @@ TEST(ServerTest, testDynamicParams)
       rclcpp::Parameter("default_tsp_redirect_swaths", false),
       rclcpp::Parameter("default_tsp_time_limit", 5),
       rclcpp::Parameter("default_tsp_search_for_optimum", true),
-      rclcpp::Parameter("default_tsp_d_tol", 1e-3)});
+      rclcpp::Parameter("default_tsp_d_tol", 1e-3),
+      rclcpp::Parameter("default_generate_decomp", true),
+      rclcpp::Parameter("default_decomp_type", std::string("TRAPEZOIDAL")),
+      rclcpp::Parameter("default_decomp_split_angle", 0.7),
+      rclcpp::Parameter("min_turning_radius", 0.9),
+      rclcpp::Parameter("linear_curv_change", 3.5)});
 
   rclcpp::spin_until_future_complete(
     node->get_node_base_interface(),
@@ -657,6 +666,13 @@ TEST(ServerTest, testDynamicParams)
   EXPECT_EQ(node->get_parameter("default_tsp_time_limit").as_int(), 5);
   EXPECT_EQ(node->get_parameter("default_tsp_search_for_optimum").as_bool(), true);
   EXPECT_NEAR(node->get_parameter("default_tsp_d_tol").as_double(), 1e-3, 1e-9);
+
+  // Values are applied, not only stored
+  EXPECT_TRUE(node->defaultGenerateDecomp());
+  EXPECT_EQ(node->decompGen().getMode(), std::string("TRAPEZOIDAL"));
+  EXPECT_NEAR(node->decompGen().getSplitAngle(), 0.7, 1e-9);
+  EXPECT_NEAR(node->robot().getMinTurningRadius(), 0.9, 1e-6);  // stored as curvature
+  EXPECT_NEAR(node->robot().getMaxDiffCurv(), 3.5, 1e-9);
 }
 
 }  // namespace opennav_coverage
