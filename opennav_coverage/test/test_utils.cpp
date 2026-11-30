@@ -12,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include "rclcpp/rclcpp.hpp"
@@ -232,7 +235,7 @@ TEST(UtilsTests, TesttoCoveragePathMsg2)
   EXPECT_EQ(msg.turns[0].poses.size(), 2u);
 }
 
-// HL_SWATH states (produced by decomposition) must be handled like SWATH.
+// HL_SWATH goes into turns, not swaths
 TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
 {
   using f2c::types::PathSectionType;
@@ -240,22 +243,23 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
   header_in.frame_id = "test";
   F2CField field;
 
-  // Scenario 1: only HL_SWATH -> one swath, no turns
+  // Only HL_SWATH: one turn, 3 states + end point
   {
     Path path_in;
     path_in.getStates().resize(3);
-    path_in.getStates()[0].type = PathSectionType::HL_SWATH;
-    path_in.getStates()[1].type = PathSectionType::HL_SWATH;
-    path_in.getStates()[2].type = PathSectionType::HL_SWATH;
+    for (auto & s : path_in.getStates()) {
+      s.type = PathSectionType::HL_SWATH;
+    }
 
     auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
-    EXPECT_EQ(msg.swaths.size(), 1u);
-    EXPECT_EQ(msg.turns.size(), 0u);
+    EXPECT_EQ(msg.swaths.size(), 0u);
+    ASSERT_EQ(msg.turns.size(), 1u);
+    EXPECT_EQ(msg.turns[0].poses.size(), 4u);
     EXPECT_EQ(msg.contains_turns, true);
     EXPECT_EQ(msg.swaths_ordered, true);
   }
 
-  // Scenario 2: HL_SWATH -> TURN -> SWATH (realistic decomposition output)
+  // HL_SWATH -> TURN -> SWATH
   {
     Path path_in;
     path_in.getStates().resize(6);
@@ -267,12 +271,12 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
     path_in.getStates()[5].type = PathSectionType::SWATH;
 
     auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
-    EXPECT_EQ(msg.swaths.size(), 2u);
-    EXPECT_EQ(msg.turns.size(), 1u);
-    EXPECT_EQ(msg.turns[0].poses.size(), 2u);
+    EXPECT_EQ(msg.swaths.size(), 1u);
+    ASSERT_EQ(msg.turns.size(), 1u);
+    EXPECT_EQ(msg.turns[0].poses.size(), 4u);
   }
 
-  // Scenario 3: SWATH + HL_SWATH mixed (both in the swath-like group)
+  // SWATH -> HL_SWATH -> TURN -> SWATH
   {
     Path path_in;
     path_in.getStates().resize(7);
@@ -285,11 +289,12 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
     path_in.getStates()[6].type = PathSectionType::SWATH;
 
     auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
-    EXPECT_EQ(msg.swaths.size(), 2u);  // SWATH->HL_SWATH is a no-op (same swath block)
-    EXPECT_EQ(msg.turns.size(), 1u);
+    EXPECT_EQ(msg.swaths.size(), 2u);
+    ASSERT_EQ(msg.turns.size(), 1u);
+    EXPECT_EQ(msg.turns[0].poses.size(), 4u);
   }
 
-  // Scenario 4: start with TURN, then transition to HL_SWATH (TURN -> swath-like edge)
+  // TURN -> HL_SWATH: 4 states + end point
   {
     Path path_in;
     path_in.getStates().resize(4);
@@ -299,9 +304,73 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
     path_in.getStates()[3].type = PathSectionType::HL_SWATH;
 
     auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
-    EXPECT_EQ(msg.turns.size(), 1u);
-    EXPECT_EQ(msg.swaths.size(), 1u);
+    EXPECT_EQ(msg.swaths.size(), 0u);
+    ASSERT_EQ(msg.turns.size(), 1u);
+    EXPECT_EQ(msg.turns[0].poses.size(), 5u);
   }
+
+  // Ends in HL_SWATH: end point kept
+  {
+    Path path_in;
+    PathState swath;
+    swath.type = PathSectionType::SWATH;
+    swath.point = Point(0.0, 0.0);
+    swath.angle = 0.0;
+    swath.len = 5.0;
+    path_in.addState(swath);
+    PathState hl = swath;
+    hl.type = PathSectionType::HL_SWATH;
+    hl.point = Point(5.0, 0.0);
+    path_in.addState(hl);
+
+    auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
+    EXPECT_EQ(msg.swaths.size(), 1u);
+    ASSERT_EQ(msg.turns.size(), 1u);
+    ASSERT_EQ(msg.turns[0].poses.size(), 2u);
+    const auto & poses = msg.turns[0].poses;
+    EXPECT_NEAR(poses.back().pose.position.x - poses.front().pose.position.x, 5.0, 1e-6);
+    EXPECT_NEAR(poses.back().pose.position.y, poses.front().pose.position.y, 1e-6);
+  }
+}
+
+// section_types is parallel to poses
+TEST(UtilsTests, TesttoNavPathMsgSectionTypes)
+{
+  using f2c::types::PathSectionType;
+  std_msgs::msg::Header header_in;
+  header_in.frame_id = "test";
+  F2CField field;
+
+  Path path_in;
+  PathState s;
+  s.angle = 0.0;
+  s.len = 1.0;
+  s.type = PathSectionType::SWATH;
+  s.point = Point(0.0, 0.0);
+  path_in.addState(s);
+  s.type = PathSectionType::TURN;
+  s.point = Point(1.0, 0.0);
+  path_in.addState(s);
+  s.type = PathSectionType::HL_SWATH;
+  s.point = Point(2.0, 0.0);
+  path_in.addState(s);
+
+  opennav_coverage_msgs::msg::PathComponents::_section_types_type types;
+  auto nav_path = util::toNavPathMsg(
+    path_in, field, header_in, true, 0.1f, nullptr, nullptr, &types);
+  ASSERT_EQ(types.size(), nav_path.poses.size());
+  ASSERT_FALSE(types.empty());
+
+  // Order: SWATH..., TURN, HL_SWATH...
+  EXPECT_EQ(types.front(), opennav_coverage_msgs::msg::PathComponents::SWATH);
+  EXPECT_EQ(types.back(), opennav_coverage_msgs::msg::PathComponents::HL_SWATH);
+  EXPECT_TRUE(std::is_sorted(types.begin(), types.end()));
+  EXPECT_EQ(
+    std::count(types.begin(), types.end(), opennav_coverage_msgs::msg::PathComponents::TURN), 1);
+
+  // Output is cleared on each call
+  util::toNavPathMsg(path_in, field, header_in, true, 0.1f, nullptr, nullptr, &types);
+  EXPECT_EQ(types.size(), nav_path.poses.size());
 }
 
 TEST(UtilsTests, TestgetFieldFromGoal)

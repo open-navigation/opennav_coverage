@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -458,6 +459,12 @@ TEST(ServerTest, testTSPDecompHeadlandPath)
   EXPECT_FALSE(result.result->coverage_path.swaths.empty());
   EXPECT_TRUE(result.result->coverage_path.contains_turns);
   EXPECT_TRUE(std::isfinite(result.result->task_time));
+  // Headland connections are HL_SWATH
+  const auto & types = result.result->coverage_path.section_types;
+  using PC = opennav_coverage_msgs::msg::PathComponents;
+  EXPECT_EQ(types.size(), result.result->nav_path.poses.size());
+  EXPECT_GT(std::count(types.begin(), types.end(), PC::SWATH), 0);
+  EXPECT_GT(std::count(types.begin(), types.end(), PC::HL_SWATH), 0);
 }
 
 TEST(ServerTest, testTSPNoDecompPath)
