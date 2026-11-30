@@ -565,6 +565,19 @@ TEST(ServerTest, testTSPStartPose)
   // Output is GPS, so the first pose should sit at the requested start vertex
   EXPECT_NEAR(result.result->nav_path.poses.front().pose.position.x, 4.26199990317851, 1e-4);
   EXPECT_NEAR(result.result->nav_path.poses.front().pose.position.y, 51.7859704975047, 1e-4);
+
+  // The plan starts with the leg from the start pose, and the iterator walks it in order
+  auto & cp = result.result->coverage_path;
+  ASSERT_FALSE(cp.section_types.empty());
+  EXPECT_NE(cp.section_types.front(), opennav_coverage_msgs::msg::PathComponents::SWATH);
+  util::PathComponentsIterator it(cp);
+  EXPECT_NE(it.getLeadingTurn(), nullptr);
+  size_t visited = 0;
+  for (; it.isValid(); it.advance()) {
+    EXPECT_NE(std::get<0>(it.getNext()), nullptr);
+    visited++;
+  }
+  EXPECT_EQ(visited, cp.swaths.size());
 }
 
 TEST(ServerTest, testTSPStartPoseCartesian)

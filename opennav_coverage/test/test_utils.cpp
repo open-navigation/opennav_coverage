@@ -212,7 +212,7 @@ TEST(UtilsTests, TesttoCoveragePathMsg2)
   EXPECT_EQ(msg.swaths.size(), 3u);
   ASSERT_EQ(msg.turns.size(), 2u);
   for (const auto & turn : msg.turns) {
-    ASSERT_EQ(turn.poses.size(), 2u);
+    ASSERT_EQ(turn.poses.size(), 3u);  // 2 states + the next swath's start
     for (const auto & pose : turn.poses) {
       EXPECT_EQ(pose.header, header_in);
     }
@@ -232,7 +232,7 @@ TEST(UtilsTests, TesttoCoveragePathMsg2)
   msg = util::toCoveragePathMsg(path_in, field, header_in, true);
   EXPECT_EQ(msg.swaths.size(), 2u);
   EXPECT_EQ(msg.turns.size(), 3u);
-  EXPECT_EQ(msg.turns[0].poses.size(), 2u);
+  EXPECT_EQ(msg.turns[0].poses.size(), 3u);  // 2 states + the next swath's start
 }
 
 // HL_SWATH goes into turns, not swaths
@@ -273,7 +273,7 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
     auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
     EXPECT_EQ(msg.swaths.size(), 1u);
     ASSERT_EQ(msg.turns.size(), 1u);
-    EXPECT_EQ(msg.turns[0].poses.size(), 4u);
+    EXPECT_EQ(msg.turns[0].poses.size(), 5u);  // 4 states + the swath start
   }
 
   // SWATH -> HL_SWATH -> TURN -> SWATH
@@ -291,7 +291,7 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
     auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
     EXPECT_EQ(msg.swaths.size(), 2u);
     ASSERT_EQ(msg.turns.size(), 1u);
-    EXPECT_EQ(msg.turns[0].poses.size(), 4u);
+    EXPECT_EQ(msg.turns[0].poses.size(), 5u);  // 4 states + the swath start
   }
 
   // TURN -> HL_SWATH: 4 states + end point
@@ -331,6 +331,70 @@ TEST(UtilsTests, TesttoCoveragePathMsgHLSwath)
     EXPECT_NEAR(poses.back().pose.position.x - poses.front().pose.position.x, 5.0, 1e-6);
     EXPECT_NEAR(poses.back().pose.position.y, poses.front().pose.position.y, 1e-6);
   }
+}
+
+// A turn ends where the next swath starts, even after a long HL_SWATH leg
+TEST(UtilsTests, TesttoCoveragePathMsgTurnReachesSwath)
+{
+  using f2c::types::PathSectionType;
+  std_msgs::msg::Header header_in;
+  F2CField field;
+
+  Path path_in;
+  PathState s;
+  s.angle = 0.0;
+  s.type = PathSectionType::HL_SWATH;
+  s.len = 8.0;
+  s.point = Point(0.0, 0.0);
+  path_in.addState(s);
+  s.type = PathSectionType::SWATH;
+  s.len = 5.0;
+  s.point = Point(8.0, 0.0);
+  path_in.addState(s);
+
+  auto msg = util::toCoveragePathMsg(path_in, field, header_in, true);
+  ASSERT_EQ(msg.turns.size(), 1u);
+  ASSERT_EQ(msg.swaths.size(), 1u);
+  const auto & end = msg.turns[0].poses.back().pose.position;
+  EXPECT_NEAR(end.x, msg.swaths[0].start.x, 1e-6);
+  EXPECT_NEAR(end.y, msg.swaths[0].start.y, 1e-6);
+}
+
+// Start-pose plans: turn, swath, turn, swath, turn
+TEST(UtilsTests, TestPathComponentsIteratorLeadingTurn)
+{
+  using PC = opennav_coverage_msgs::msg::PathComponents;
+  PC msg;
+  msg.contains_turns = true;
+  msg.swaths_ordered = true;
+  msg.swaths.resize(2);
+  msg.turns.resize(3);
+  for (size_t i = 0; i < msg.turns.size(); i++) {
+    msg.turns[i].header.frame_id = std::to_string(i);
+  }
+
+  // Without section_types, more turns than swaths is invalid
+  EXPECT_THROW(opennav_coverage::util::PathComponentsIterator it(msg), std::runtime_error);
+
+  msg.section_types = {PC::TURN, PC::SWATH, PC::TURN, PC::SWATH, PC::TURN};
+  opennav_coverage::util::PathComponentsIterator it(msg);
+  ASSERT_NE(it.getLeadingTurn(), nullptr);
+  EXPECT_EQ(it.getLeadingTurn()->header.frame_id, "0");
+  unsigned int i = 0;
+  for (; it.isValid(); it.advance()) {
+    auto next = it.getNext();
+    EXPECT_EQ(std::get<0>(next), &msg.swaths[i]);
+    ASSERT_NE(std::get<1>(next), nullptr);
+    EXPECT_EQ(std::get<1>(next)->header.frame_id, std::to_string(i + 1));
+    i++;
+  }
+  EXPECT_EQ(i, 2u);
+
+  // Plans starting with a swath have no leading turn
+  msg.section_types.front() = PC::SWATH;
+  msg.turns.resize(2);
+  opennav_coverage::util::PathComponentsIterator it2(msg);
+  EXPECT_EQ(it2.getLeadingTurn(), nullptr);
 }
 
 // section_types is parallel to poses
