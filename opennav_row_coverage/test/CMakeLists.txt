@@ -13,3 +13,11 @@ ament_add_gtest(test_utils
 target_link_libraries(test_utils
   ${library_name}
 )
+
+#Test server
+ament_add_gtest(test_server
+  test_server.cpp
+)
+target_link_libraries(test_server
+  ${library_name}
+)
