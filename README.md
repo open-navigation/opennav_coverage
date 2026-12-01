@@ -57,7 +57,7 @@ vcs import src < src/opennav_coverage/.github/deps.repos
 
 This imports Fields2Cover `v2.1.1` along with the `nav2`/`ortools_vendor`/`slam_toolbox`/`behaviortree_cpp` sources `main` builds against, then build the workspace with `colcon build`.
 
-The `humble`, `iron`, `jazzy` and `kilted` branches stay on Fields2Cover 1.2.1 (tag `v1.2.1` or branch `v1.2.1-devel`) and do not have the features added since the Fields2Cover v2 migration. The released Fields2Cover binaries are 2.1.1 now, so those branches need Fields2Cover 1.2.1 built from source. Not every feature is on every v2 branch either: field decomposition with route types other than TSP is only on `main` and `lyrical` for now, and is coming soon to `jazzy-v2` and `humble-v2`.
+The `humble`, `iron`, `jazzy` and `kilted` branches stay on Fields2Cover 1.2.1 (tag `v1.2.1` or branch `v1.2.1-devel`) and do not have the features added since the Fields2Cover v2 migration.
 
 ## Interfaces
 
@@ -82,7 +82,7 @@ When setting the polygon (`goal.polygons`), this is a vector of polygons. If onl
 
 The result returns a `result.nav_path` -- which is a `nav_msgs/Path` containing the coverage path requested **only if** all `generate_path` is `true`. This can be followed by a local trajectory planner or controller directly. This is what is used in the `opennav_coverage_bt` examples for basic coverage navigation. It also returns `result.coverage_path` which contains an ordered set of swaths and paths to connect them (if applicable settings enabled) which can be used for more task-specific navigation. For example, navigating with a tool down or enabled on swaths and raised in turns to connect to other swaths. A utility is provided in `opennav_coverage/utils.hpp` for iterating through this custom `coverage_path` for convenience, `PathComponentsIterator`.
 
-When a path is generated, `result.coverage_path` also carries `velocities`, `is_backward` and `section_types`, with one entry for each pose of `result.nav_path`, and `result.task_time` estimates the time to drive the path in seconds. The velocities come from the `cruise_velocity` and `turn_velocity` parameters. `section_types` marks each pose as `SWATH`, `TURN` or `HL_SWATH` (a straight connection along the headland or between cells). `coverage_path.swaths` only holds the swaths that cover the field; the connections between them are part of `coverage_path.turns`.
+When a path is generated, `result.coverage_path` also carries `velocities` and `is_backward`, with one entry for each pose of `result.nav_path`, and `result.task_time` estimates the time to drive the path in seconds.
 
 It also returns an error code, if any error occurred and the total planning time for metrics analysis.
 
@@ -100,7 +100,7 @@ Note: `NavigateCompleteCoverage` action message and `CoverageNavigator` are subj
 
 ## Configuration
 
-The options are exposed as both parameters and through the Action definition to be used as you prefer. Parameters are useful for consistent requests with the same configurations and actions are useful when changing parameters on a per-request basis. The parameters can also be changed at runtime. Set `cruise_velocity`, `turn_velocity` and `default_turn_point_distance` at startup, though: Fields2Cover caches planned turns without their speed and sampling distance, so a change while the server runs can leave some turns at the old values. This is a known Fields2Cover issue and is on the list to fix. When any of the fields in `XYZMode.msg` messages are filled in, all must be filled in to be a complete request of a stage's mode parameters. `HeadlandMode`, `DecompMode`, `SwathMode`, `RouteMode`, and `PathMode` contain the complete parameter options for each of those stages in F2C coverage planning. The parameters given (or defaults) will be used for each stage, but any single stage can be overwritten via the Action message.
+The options are exposed as both parameters and through the Action definition to be used as you prefer. Parameters are useful for consistent requests with the same configurations and actions are useful when changing parameters on a per-request basis. Most parameters can also be changed at runtime; `min_turning_radius`, `linear_curv_change` and the decomposition parameters are only read at startup. When any of the fields in `XYZMode.msg` messages are filled in, all must be filled in to be a complete request of a stage's mode parameters. `HeadlandMode`, `DecompMode`, `SwathMode`, `RouteMode`, and `PathMode` contain the complete parameter options for each of those stages in F2C coverage planning. The parameters given (or defaults) will be used for each stage, but any single stage can be overwritten via the Action message.
 
 ### Coverage Server
 
@@ -112,8 +112,6 @@ The options are exposed as both parameters and through the Action definition to 
 | operation_width  | Width of implement or task for coverage  | double |
 | min_turning_radius  | Minimum turning radius for path planning  | double |
 | linear_curv_change  | Max linear curvature change | double |
-| cruise_velocity  | Robot speed along swaths (m/s), used for `task_time` | double |
-| turn_velocity  | Robot speed in turns (m/s), `<= 0` uses `cruise_velocity` | double |
 | default_allow_overlap  | Whether to allow some coverage overlap in final pass to fill space by default. Only for `opennav_coverage`  | bool |
 | default_custom_order  | Default custom order of swaths -> route in CUSTOM mode | `vector<int>` |
 | default_decomp_split_angle  | Default direction of the decomposition's split lines (rad), used when the request's split angle is 0. Only for `opennav_coverage` | double |
