@@ -375,10 +375,18 @@ CoverageServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramet
       } else if (name == "operation_width") {
         auto & robot = robot_params_->getRobot();
         robot.setCovWidth(parameter.as_double());
+      } else if (name == "default_decomp_split_angle") {
+        decomp_gen_->setSplitAngle(parameter.as_double());
+      } else if (name == "min_turning_radius") {
+        robot_params_->getRobot().setMinTurningRadius(parameter.as_double());
+      } else if (name == "linear_curv_change") {
+        robot_params_->getRobot().setMaxDiffCurv(parameter.as_double());
       }
     } else if (type == ParameterType::PARAMETER_STRING) {
       if (name == "default_headland_type") {
         headland_gen_->setMode(parameter.as_string());
+      } else if (name == "default_decomp_type") {
+        decomp_gen_->setMode(parameter.as_string());
       } else if (name == "default_path_type") {
         path_gen_->setPathMode(parameter.as_string());
       } else if (name == "default_path_continuity_type") {
@@ -403,6 +411,8 @@ CoverageServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> paramet
         path_gen_->setReducePath(parameter.as_bool());
       } else if (name == "default_generate_headland_swaths") {
         default_generate_headland_swaths_ = parameter.as_bool();
+      } else if (name == "default_generate_decomp") {
+        default_generate_decomp_ = parameter.as_bool();
       }
     } else if (type == ParameterType::PARAMETER_INTEGER) {
       if (name == "default_spiral_n") {
