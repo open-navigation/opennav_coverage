@@ -60,12 +60,11 @@ public:
 
     nav2::declare_parameter_if_not_declared(
       node, "cruise_velocity", rclcpp::ParameterValue(1.0));
-    cruise_vel_ = node->get_parameter("cruise_velocity").as_double();
+    robot_.setCruiseVel(node->get_parameter("cruise_velocity").as_double());
 
     nav2::declare_parameter_if_not_declared(
       node, "turn_velocity", rclcpp::ParameterValue(0.0));
-    turn_vel_ = node->get_parameter("turn_velocity").as_double();
-    applyVelocities();
+    setTurnVelocity(node->get_parameter("turn_velocity").as_double());
   }
 
   /**
@@ -73,8 +72,8 @@ public:
    */
   void setCruiseVelocity(double vel)
   {
-    cruise_vel_ = vel;
-    applyVelocities();
+    robot_.setCruiseVel(vel);
+    if (turn_vel_ <= 0.0) {robot_.setTurnVel(vel);}
   }
 
   /**
@@ -82,8 +81,8 @@ public:
    */
   void setTurnVelocity(double vel)
   {
-    turn_vel_ = vel;
-    applyVelocities();
+    turn_vel_ = vel;  // <= 0 follows cruise; F2C can't clear a set turn velocity
+    robot_.setTurnVel(vel > 0.0 ? vel : robot_.getCruiseVel());
   }
 
   /**
@@ -116,13 +115,7 @@ public:
   Robot robot_;
 
 protected:
-  void applyVelocities()
-  {
-    robot_.setCruiseVel(cruise_vel_);
-    robot_.setTurnVel(turn_vel_ > 0.0 ? turn_vel_ : cruise_vel_);
-  }
-
-  double cruise_vel_{1.0}, turn_vel_{0.0};
+  double turn_vel_{0.0};
 };
 
 }  // namespace opennav_coverage
