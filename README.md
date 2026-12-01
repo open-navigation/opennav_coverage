@@ -24,8 +24,6 @@ This server exposes all of the features of Fields2Cover as a Lifecycle-Component
 
 - `opennav_coverage_demo`: Contains an example launch and python node to trigger the coverage planner for a demonstration of the Navigator Plugin, Server, BT nodes, XML, and such.
 
-On top of the headland, swath, route and path stages, the coverage server can decompose fields with voids or concave shapes into cells and plan each cell on its own, and order swaths with a traveling salesman (TSP) solver from a start pose. The [Using the Coverage Server](https://docs.nav2.org/rolling/tutorials/general_tutorials/using_coverage_server/using_coverage_server/) tutorial walks through them, and the [Coverage Server](https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/others/configuring_coverage_server/) configuration guide lists all parameters.
-
 Fields2Cover is a living library with new features planned to be added (for example those discussed in a [Nav2 integration ticket](https://github.com/Fields2Cover/Fields2Cover/issues/73)). As such, as new F2C capabilities are created, they will be welcome for integration here. If you see anything missing, please let us know or submit a PR to expose it!
 
 [![IMAGE ALT TEXT](./opennav_coverage_demo/test/demo.png)](https://www.youtube.com/watch?v=XC_qf5AyNpU)
@@ -73,8 +71,6 @@ On top of these stages, the action can request:
 
 - **Field decomposition**: `generate_decomp` with `decomp_mode` (`TRAPEZOIDAL` or `BOUSTROPHEDON`, and the angle of the split lines) splits fields with voids or concave shapes into cells. Each cell gets its own swaths and route, and the cells are linked along the borders between them. `route_headland_width` sets the width of the corridor kept free between neighboring cells. `CUSTOM` routes cannot be used with decomposition.
 - **TSP routes**: `route_mode.mode = "TSP"` orders the swaths with OR-Tools and connects swaths that are far apart along the inner edge of the headland. With `use_start_pose` and `start_pose`, the route starts at that point and, on a field that is not decomposed, ends there too.
-
-See the [Using the Coverage Server](https://docs.nav2.org/rolling/tutorials/general_tutorials/using_coverage_server/using_coverage_server/) tutorial for examples and the rules that apply to these options.
 
 Finally, it contains the polygon information. This can be represented either as GML files, with [an example in `opennav_coverage/test`](./opennav_coverage/test/test_field.xml), or as a polygon in the message itself. If using GML files, set `goal.use_gml_file = true`.
 
