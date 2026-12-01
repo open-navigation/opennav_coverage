@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -454,6 +455,12 @@ TEST(ServerTest, testTSPDecompHeadlandPath)
   EXPECT_FALSE(result.result->coverage_path.swaths.empty());
   EXPECT_TRUE(result.result->coverage_path.contains_turns);
   EXPECT_TRUE(std::isfinite(result.result->task_time));
+  // Headland connections are HL_SWATH
+  const auto & types = result.result->coverage_path.section_types;
+  using PC = opennav_coverage_msgs::msg::PathComponents;
+  EXPECT_EQ(types.size(), result.result->nav_path.poses.size());
+  EXPECT_GT(std::count(types.begin(), types.end(), PC::SWATH), 0);
+  EXPECT_GT(std::count(types.begin(), types.end(), PC::HL_SWATH), 0);
 }
 
 TEST(ServerTest, testTSPNoDecompPath)
@@ -558,6 +565,19 @@ TEST(ServerTest, testTSPStartPose)
   // Output is GPS, so the first pose should sit at the requested start vertex
   EXPECT_NEAR(result.result->nav_path.poses.front().pose.position.x, 4.26199990317851, 1e-4);
   EXPECT_NEAR(result.result->nav_path.poses.front().pose.position.y, 51.7859704975047, 1e-4);
+
+  // The plan starts with the leg from the start pose, and the iterator walks it in order
+  auto & cp = result.result->coverage_path;
+  ASSERT_FALSE(cp.section_types.empty());
+  EXPECT_NE(cp.section_types.front(), opennav_coverage_msgs::msg::PathComponents::SWATH);
+  util::PathComponentsIterator it(cp);
+  EXPECT_NE(it.getLeadingTurn(), nullptr);
+  size_t visited = 0;
+  for (; it.isValid(); it.advance()) {
+    EXPECT_NE(std::get<0>(it.getNext()), nullptr);
+    visited++;
+  }
+  EXPECT_EQ(visited, cp.swaths.size());
 }
 
 TEST(ServerTest, testTSPStartPoseCartesian)
