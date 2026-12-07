@@ -524,9 +524,10 @@ TEST(ServerTest, testTSPNoDecompPath)
 TEST(ServerTest, testCruiseVelocityTaskTime)
 {
   // New server per speed: F2C's turn cache ignores velocity
-  auto plan = [](double cruise_velocity) {
+  auto plan = [](double velocity) {
       auto node = std::make_shared<ServerShim>();
-      node->declare_parameter("cruise_velocity", cruise_velocity);
+      node->declare_parameter("cruise_velocity", velocity);
+      node->declare_parameter("turn_velocity", velocity);
       rclcpp_lifecycle::State state;
       node->configure(state);
       node->activate(state);
@@ -747,14 +748,11 @@ TEST(ServerTest, testDynamicParams)
   EXPECT_NEAR(node->robot().getCruiseVel(), 2.0, 1e-9);
   EXPECT_NEAR(node->robot().getTurnVel(), 0.5, 1e-9);
 
-  // turn_velocity <= 0 follows cruise
-  results = rec_param->set_parameters_atomically({rclcpp::Parameter("turn_velocity", 0.0)});
-  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
-  EXPECT_NEAR(node->robot().getTurnVel(), 2.0, 1e-9);
+  // Independent: cruise leaves the turn velocity alone
   results = rec_param->set_parameters_atomically({rclcpp::Parameter("cruise_velocity", 3.0)});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_NEAR(node->robot().getCruiseVel(), 3.0, 1e-9);
-  EXPECT_NEAR(node->robot().getTurnVel(), 3.0, 1e-9);
+  EXPECT_NEAR(node->robot().getTurnVel(), 0.5, 1e-9);
 }
 
 }  // namespace opennav_coverage
