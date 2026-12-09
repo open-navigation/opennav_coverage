@@ -233,56 +233,6 @@ inline opennav_coverage_msgs::msg::PathComponents toCoveragePathMsg(
 }
 
 /**
- * @brief Build a drivable HL_SWATH loop around a field boundary, rotated to start
- * at the vertex closest to `anchor` (the route's first point) to minimize the
- * jump when spliced onto the coverage path. Density added later by Path::discretizeSwath.
- * @param area Field/cell whose exterior boundary is driven (e.g. field_no_headland)
- * @param velocity Cruise velocity to tag each state with
- * @param anchor Point the loop's start/end should be nearest to
- * @return Path of HL_SWATH states (empty if the boundary has < 2 points)
- */
-inline Path toHeadlandPerimeterPath(
-  const Field & area, double velocity, const Point & anchor)
-{
-  Path path;
-  const Polygon ring = area.getExteriorRing();  // closed boundary loop (first == last point)
-  const size_t n = ring.size();
-  if (n < 2) {
-    return path;
-  }
-  const size_t n_unique = n - 1;  // exclude the duplicated closing point
-
-  size_t start_idx = 0;
-  double best_dist2 = 0.0;
-  for (size_t i = 0; i < n_unique; ++i) {
-    const Point p = ring.getGeometry(i);
-    const double dx = p.getX() - anchor.getX();
-    const double dy = p.getY() - anchor.getY();
-    const double d2 = dx * dx + dy * dy;
-    if (i == 0 || d2 < best_dist2) {
-      best_dist2 = d2;
-      start_idx = i;
-    }
-  }
-
-  for (size_t k = 0; k < n_unique; ++k) {
-    const Point p0 = ring.getGeometry((start_idx + k) % n_unique);
-    const Point p1 = ring.getGeometry((start_idx + k + 1) % n_unique);
-    const double dx = p1.getX() - p0.getX();
-    const double dy = p1.getY() - p0.getY();
-    PathState s;
-    s.point = p0;
-    s.angle = std::atan2(dy, dx);
-    s.len = std::hypot(dx, dy);
-    s.dir = f2c::types::PathDirection::FORWARD;
-    s.type = f2c::types::PathSectionType::HL_SWATH;
-    s.velocity = velocity;
-    path.addState(s);
-  }
-  return path;
-}
-
-/**
  * @brief Converts full path to nav_msgs/path message for action client, visualization
  * and use in direct-sending to a controller to replace the planner server. Interpolates
  * the F2C path to make it dense for following semantics.

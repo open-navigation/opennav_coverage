@@ -618,30 +618,6 @@ TEST(UtilsTests, TesttoNavPathMsgHLSwathDensified)
   EXPECT_GT(nav_path.poses.size(), 5u);
 }
 
-// Headland perimeter loop is built from a field boundary as HL_SWATH states,
-// starting at the boundary vertex closest to the given anchor.
-TEST(UtilsTests, TesttoHeadlandPerimeterPath)
-{
-  F2CLinearRing ring;
-  ring.addPoint(0.0, 0.0);
-  ring.addPoint(10.0, 0.0);
-  ring.addPoint(10.0, 10.0);
-  ring.addPoint(0.0, 10.0);
-  ring.addPoint(0.0, 0.0);
-  Field area(ring);
-
-  // Anchor closest to (10, 10) -> loop should start there.
-  Path path = util::toHeadlandPerimeterPath(area, 1.0, Point(9.0, 9.0));
-
-  EXPECT_EQ(path.size(), 4u);
-  for (const auto & s : path.getStates()) {
-    EXPECT_EQ(s.type, f2c::types::PathSectionType::HL_SWATH);
-    EXPECT_NEAR(s.velocity, 1.0, 1e-6);
-  }
-  EXPECT_NEAR(path[0].point.getX(), 10.0, 1e-6);
-  EXPECT_NEAR(path[0].point.getY(), 10.0, 1e-6);
-}
-
 // A straight swath is a single F2C v2 state, so its message must end where the swath ends.
 TEST(UtilsTests, TesttoCoveragePathMsgSwathEnd)
 {
