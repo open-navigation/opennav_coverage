@@ -57,6 +57,30 @@ public:
     nav2::declare_parameter_if_not_declared(
       node, "linear_curv_change", rclcpp::ParameterValue(2.0));
     robot_.setMaxDiffCurv(node->get_parameter("linear_curv_change").as_double());
+
+    nav2::declare_parameter_if_not_declared(
+      node, "cruise_velocity", rclcpp::ParameterValue(1.0));
+    robot_.setCruiseVel(node->get_parameter("cruise_velocity").as_double());
+
+    nav2::declare_parameter_if_not_declared(
+      node, "turn_velocity", rclcpp::ParameterValue(1.0));
+    robot_.setTurnVel(node->get_parameter("turn_velocity").as_double());
+  }
+
+  /**
+   * @brief Set the cruise velocity in m/s
+   */
+  void setCruiseVelocity(double vel)
+  {
+    robot_.setCruiseVel(vel);
+  }
+
+  /**
+   * @brief Set the turn velocity in m/s
+   */
+  void setTurnVelocity(double vel)
+  {
+    robot_.setTurnVel(vel);
   }
 
   /**

@@ -521,6 +521,60 @@ TEST(ServerTest, testTSPNoDecompPath)
   EXPECT_TRUE(std::isfinite(result.result->task_time));
 }
 
+TEST(ServerTest, testCruiseVelocityTaskTime)
+{
+  // New server per speed: F2C's turn cache ignores velocity
+  auto plan = [](double velocity) {
+      auto node = std::make_shared<ServerShim>();
+      node->declare_parameter("cruise_velocity", velocity);
+      node->declare_parameter("turn_velocity", velocity);
+      rclcpp_lifecycle::State state;
+      node->configure(state);
+      node->activate(state);
+      auto node_thread = std::make_unique<nav2::NodeThread>(node);
+
+      auto client_node = std::make_shared<rclcpp::Node>("my_node_cruise_vel");
+      auto action_client =
+        rclcpp_action::create_client<opennav_coverage_msgs::action::ComputeCoveragePath>(
+        client_node, "compute_coverage_path");
+      action_client->wait_for_action_server();
+
+      auto goal_msg = opennav_coverage_msgs::action::ComputeCoveragePath::Goal();
+      goal_msg.use_gml_file = true;
+      goal_msg.generate_route = true;
+      goal_msg.generate_path = true;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+      const std::filesystem::path share_dir =
+        ament_index_cpp::get_package_share_directory("opennav_coverage");
+#pragma GCC diagnostic pop
+      goal_msg.gml_field = (share_dir / "test_field.xml").string();
+
+      auto future_goal_handle = action_client->async_send_goal(goal_msg);
+      EXPECT_EQ(
+        rclcpp::spin_until_future_complete(client_node, future_goal_handle),
+        rclcpp::FutureReturnCode::SUCCESS);
+      auto future_result = action_client->async_get_result(future_goal_handle.get());
+      EXPECT_EQ(
+        rclcpp::spin_until_future_complete(client_node, future_result),
+        rclcpp::FutureReturnCode::SUCCESS);
+      return future_result.get();
+    };
+
+  auto base = plan(1.0);
+  EXPECT_EQ(base.code, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_TRUE(std::isfinite(base.result->task_time));
+  EXPECT_GT(base.result->task_time, 0.0);
+
+  auto fast = plan(2.0);
+  EXPECT_EQ(fast.code, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_NEAR(fast.result->task_time, base.result->task_time / 2.0, 1e-6);
+  EXPECT_FALSE(fast.result->coverage_path.velocities.empty());
+  for (const auto v : fast.result->coverage_path.velocities) {
+    EXPECT_DOUBLE_EQ(v, 2.0);
+  }
+}
+
 TEST(ServerTest, testTSPStartPose)
 {
   // TSP with use_start_pose starts the path at the given GPS point
@@ -666,7 +720,9 @@ TEST(ServerTest, testDynamicParams)
       rclcpp::Parameter("default_decomp_type", std::string("TRAPEZOIDAL")),
       rclcpp::Parameter("default_decomp_split_angle", 0.7),
       rclcpp::Parameter("min_turning_radius", 0.9),
-      rclcpp::Parameter("linear_curv_change", 3.5)});
+      rclcpp::Parameter("linear_curv_change", 3.5),
+      rclcpp::Parameter("cruise_velocity", 2.0),
+      rclcpp::Parameter("turn_velocity", 0.5)});
 
   rclcpp::spin_until_future_complete(
     node->get_node_base_interface(),
@@ -689,6 +745,14 @@ TEST(ServerTest, testDynamicParams)
   EXPECT_NEAR(DecompPeek::splitAngle(node->decompGen()), 0.7, 1e-9);
   EXPECT_NEAR(node->robot().getMinTurningRadius(), 0.9, 1e-6);  // stored as curvature
   EXPECT_NEAR(node->robot().getMaxDiffCurv(), 3.5, 1e-9);
+  EXPECT_NEAR(node->robot().getCruiseVel(), 2.0, 1e-9);
+  EXPECT_NEAR(node->robot().getTurnVel(), 0.5, 1e-9);
+
+  // Independent: cruise leaves the turn velocity alone
+  results = rec_param->set_parameters_atomically({rclcpp::Parameter("cruise_velocity", 3.0)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
+  EXPECT_NEAR(node->robot().getCruiseVel(), 3.0, 1e-9);
+  EXPECT_NEAR(node->robot().getTurnVel(), 0.5, 1e-9);
 }
 
 }  // namespace opennav_coverage

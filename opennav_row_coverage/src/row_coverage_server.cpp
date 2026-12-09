@@ -281,6 +281,10 @@ RowCoverageServer::dynamicParametersCallback(std::vector<rclcpp::Parameter> para
         robot_params_->getRobot().setMinTurningRadius(parameter.as_double());
       } else if (name == "linear_curv_change") {
         robot_params_->getRobot().setMaxDiffCurv(parameter.as_double());
+      } else if (name == "cruise_velocity") {
+        robot_params_->setCruiseVelocity(parameter.as_double());
+      } else if (name == "turn_velocity") {
+        robot_params_->setTurnVelocity(parameter.as_double());
       }
     } else if (type == ParameterType::PARAMETER_STRING) {
       if (name == "default_path_type") {
