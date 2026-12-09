@@ -9,11 +9,12 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <build_depend>libgdal-dev</build_depend>
+
   <depend>ament_index_cpp</depend>
   <depend>builtin_interfaces</depend>
   <depend>fields2cover</depend>
   <depend>geometry_msgs</depend>
-  <depend>libgdal-dev</depend>
   <depend>nav2_msgs</depend>
   <depend>nav2_ros_common</depend>
   <depend>nav2_util</depend>
@@ -26,6 +27,8 @@
   <depend>std_msgs</depend>
   <depend>tf2_ros</depend>
   <depend>visualization_msgs</depend>
+
+  <build_export_depend>libgdal-dev</build_export_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_lint_auto</test_depend>
