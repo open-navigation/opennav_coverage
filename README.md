@@ -1,6 +1,6 @@
 # Open Navigation's Nav2 Complete Coverage
 
-> **Note:** This branch migrates `main` to **Fields2Cover v2** (verified against `v2.1.1`), replacing the previous Fields2Cover 1.2.1 dependency. See the companion `humble-v2` branch and the `jazzy-v2` branch for the same upgrade on ROS 2 Humble and Jazzy.
+> **Note:** `main` uses **Fields2Cover v2** (verified against `v2.1.1`). See [Fields2Cover Installation](#fields2cover-installation) for the branch to use with each ROS 2 distribution.
 
 This package contains the Complete Coverage Task Server & auxiliary tools utilizing the [Fields2Cover](https://github.com/Fields2Cover/Fields2Cover) complete coverage planning system which includes a great deal of options in headland, swath, route, and final path planning. You can find more information about Fields2Cover (F2C) in its [ReadTheDocs Documentation](https://fields2cover.github.io/index.html). It can accept both GPS and Cartesian coordinates and publishes the field, headland, swaths, and route as separate topics in cartesian coordinates for debugging and visualization. It can also compute coverage paths based on open-field polygons **or** based on annotated rows as might exist in a tree farm or other applications with both irregular and regular pre-established rows.
 
@@ -38,9 +38,16 @@ https://github.com/user-attachments/assets/e44d8f10-c5b0-4345-81ad-25f3bcd06030
 
 ### Fields2Cover Installation
 
-On `main`, opennav_coverage works with **Fields2Cover v2** (verified against `v2.1.1`). Support for the older 1.2.1 series has been dropped on this branch.
+opennav_coverage works with **Fields2Cover v2** (verified against `v2.1.1`) on these branches:
 
-Fields2Cover is **not** available as a binary on Lyrical (rosdep cannot resolve the `fields2cover` key there), so it is built from source. The recommended way to pull F2C together with the other source dependencies is via `vcs`:
+| ROS 2   | Branch      | Fields2Cover |
+|---------|-------------|--------------|
+| Rolling | `main`      | `v2.1.1`     |
+| Lyrical | `lyrical`   | `v2.1.1`     |
+| Jazzy   | `jazzy-v2`  | `v2.1.1`     |
+| Humble  | `humble-v2` | `v2.1.1`     |
+
+Fields2Cover 2.1.1 is released as a binary for Humble, Jazzy, Kilted and Lyrical, so `rosdep install --from-paths src --ignore-src -y` installs it there. Rolling has no Fields2Cover 2.1.1 binary yet, so on `main` it is built from source. The recommended way to pull F2C together with the other source dependencies is via `vcs`:
 
 ```bash
 vcs import src < src/opennav_coverage/.github/deps.repos
@@ -48,10 +55,7 @@ vcs import src < src/opennav_coverage/.github/deps.repos
 
 This imports Fields2Cover `v2.1.1` along with the `nav2`/`ortools_vendor`/`slam_toolbox`/`behaviortree_cpp` sources `main` builds against, then build the workspace with `colcon build`.
 
-Older distributions remain on Fields2Cover 1.2.1 (or have a separate F2C v2 upgrade where a binary exists):
-
-- Humble & Iron: tag `v1.2.1` (or the `humble-v2` branch for the F2C v2 upgrade; `apt install ros-humble-fields2cover` is 2.0.0)
-- Jazzy: branch `v1.2.1-devel` (or the `jazzy` F2C v2 PR; `apt install ros-jazzy-fields2cover` is 2.0.0)
+The `humble`, `iron`, `jazzy` and `kilted` branches stay on Fields2Cover 1.2.1 (tag `v1.2.1` or branch `v1.2.1-devel`) and do not have the features added since the Fields2Cover v2 migration.
 
 ## Interfaces
 
@@ -59,15 +63,22 @@ The two main interfaces are `NavigateCompleteCoverage` and `ComputeCoveragePath`
 
 ### ComputeCoveragePath
 
-This contains `generate_headland`, `generate_route`, and `generate_path` about whether the coverage task should remove a set headland, generate route to order the coverage swaths, or compute a path connecting the ordered route swaths; respectively. You can learn more about these stages in F2C's documentation - particularly from the graphic on its [index page](https://fields2cover.github.io/index.html).
+This contains `generate_headland`, `generate_decomp`, `generate_route`, and `generate_path` about whether the coverage task should remove a set headland, decompose the field into cells, generate route to order the coverage swaths, or compute a path connecting the ordered route swaths; respectively. You can learn more about these stages in F2C's documentation - particularly from the graphic on its [index page](https://fields2cover.github.io/index.html).
 
 Each of the stages (including `generate_swaths`, which is always on) has its own `_mode` message in the action containing its potential parameters to specify a mode. If not modified, it uses the parameters set in the server at launch time or after dynamic reconfiguration. See the parameter information below or the message files for complete details.
+
+On top of these stages, the action can request:
+
+- **Field decomposition**: `generate_decomp` with `decomp_mode` (`TRAPEZOIDAL` or `BOUSTROPHEDON`, and the angle of the split lines) splits fields with voids or concave shapes into cells. Each cell gets its own swaths and route, and the cells are linked along the borders between them. `route_headland_width` sets the width of the corridor kept free between neighboring cells. `CUSTOM` routes cannot be used with decomposition.
+- **TSP routes**: `route_mode.mode = "TSP"` orders the swaths with OR-Tools and connects swaths that are far apart along the inner edge of the headland. With `use_start_pose` and `start_pose`, the route starts at that point and, on a field that is not decomposed, ends there too.
 
 Finally, it contains the polygon information. This can be represented either as GML files, with [an example in `opennav_coverage/test`](./opennav_coverage/test/test_field.xml), or as a polygon in the message itself. If using GML files, set `goal.use_gml_file = true`.
 
 When setting the polygon (`goal.polygons`), this is a vector of polygons. If only considering a bounding field, only populate the first field shape. If there are internal voids, use subsequent polygons to indicate them. The coordinate type has `axis1` and `axis2` instead of X and Y as the server can process both GPS and cartesian coordinates. If specifying the polygon outside of GML files, you must specify the frame of reference of the polygon using the `goal.frame_id` field. This is not used for GML files as those should contain the frame within it.
 
 The result returns a `result.nav_path` -- which is a `nav_msgs/Path` containing the coverage path requested **only if** all `generate_path` is `true`. This can be followed by a local trajectory planner or controller directly. This is what is used in the `opennav_coverage_bt` examples for basic coverage navigation. It also returns `result.coverage_path` which contains an ordered set of swaths and paths to connect them (if applicable settings enabled) which can be used for more task-specific navigation. For example, navigating with a tool down or enabled on swaths and raised in turns to connect to other swaths. A utility is provided in `opennav_coverage/utils.hpp` for iterating through this custom `coverage_path` for convenience, `PathComponentsIterator`.
+
+When a path is generated, `result.coverage_path` also carries `velocities` and `is_backward`, with one entry for each pose of `result.nav_path`, and `result.task_time` estimates the time to drive the path in seconds.
 
 It also returns an error code, if any error occurred and the total planning time for metrics analysis.
 
@@ -85,7 +96,7 @@ Note: `NavigateCompleteCoverage` action message and `CoverageNavigator` are subj
 
 ## Configuration
 
-The complete set of options are exposed as both dynamic parameters and through the Action definition to be used as you prefer. Parameters are useful for consistent requests with the same configurations and actions are useful when changing parameters on a per-request basis. When any of the fields in `XYZMode.msg` messages are filled in, all must be filled in to be a complete request of a stage's mode parameters. `HeadlandMode`, `SwathMode`, `RouteMode`, and `PathMode` contain the complete parameter options for each of those stages in F2C coverage planning. The parameters given (or defaults) will be used for each stage, but any single stage can be overwritten via the Action message.
+The options are exposed as both parameters and through the Action definition to be used as you prefer. Parameters are useful for consistent requests with the same configurations and actions are useful when changing parameters on a per-request basis. Most parameters can also be changed at runtime; `min_turning_radius`, `linear_curv_change` and the decomposition parameters are only read at startup. When any of the fields in `XYZMode.msg` messages are filled in, all must be filled in to be a complete request of a stage's mode parameters. `HeadlandMode`, `DecompMode`, `SwathMode`, `RouteMode`, and `PathMode` contain the complete parameter options for each of those stages in F2C coverage planning. The parameters given (or defaults) will be used for each stage, but any single stage can be overwritten via the Action message.
 
 ### Coverage Server
 
@@ -101,16 +112,25 @@ The complete set of options are exposed as both dynamic parameters and through t
 | turn_velocity  | Robot speed in turns (m/s), used for `task_time` | double |
 | default_allow_overlap  | Whether to allow some coverage overlap in final pass to fill space by default. Only for `opennav_coverage`  | bool |
 | default_custom_order  | Default custom order of swaths -> route in CUSTOM mode | `vector<int>` |
+| default_decomp_split_angle  | Default direction of the decomposition's split lines (rad), used when the request's split angle is 0. Only for `opennav_coverage` | double |
+| default_decomp_type  | Default decomposition mode. Options: NONE, TRAPEZOIDAL, BOUSTROPHEDON. Only for `opennav_coverage` | String |
+| default_generate_decomp  | Whether to decompose the field in every request, even if the request does not ask for it. Only for `opennav_coverage` | bool |
 | default_headland_type  | Default headland mode. Option: CONSTANT. Only for `opennav_coverage`  | String |
 | default_headland_width  | Default headland width to remove from field. Only for `opennav_coverage` | double |
 | default_path_continuity_type  | Default path continuity mode. Option: DISCONTINUOUS, CONTINUOUS | String |
 | default_path_type  | Default path mode. Option: DUBIN, REEDS_SHEPP | String |
-| default_route_type  | Default route mode. Option: BOUSTROPHEDON, SNAKE, SPIRAL, CUSTOM  | String |
-| default_spiral_n  | Default number for spiraling, when set as default | int |
+| default_reduce_min_dist  | Distance (m) under which consecutive path points are merged when `default_reduce_path` is set | double |
+| default_reduce_path  | Whether to merge consecutive path points closer than `default_reduce_min_dist`, which thins out the turns | bool |
+| default_route_type  | Default route mode. Option: BOUSTROPHEDON, SNAKE, SPIRAL, CUSTOM, TSP  | String |
+| default_spiral_n  | Default number of swaths in each spiral group, when set as default | int |
 | default_step_angle  | Default angular step to attempt swath generating in BRUTE_FORCE mode. Only for `opennav_coverage` | double |
 | default_swath_angle  | Default swath angle to use when known for swathc generation in SET_ANGLE mode. Only for `opennav_coverage` | double |
 | default_swath_angle_type  | Default swath angle computation type. Options: BRUTE_FORCE,SET_ANGLE. Only for `opennav_coverage`  | String |
-| default_swath_type  | Default swath computation objective. Option: LENGTH, COVERAGE, NUMBER for `opennav_coverage`; Option: OFFSET, CENTER, ROWSARESWATHS for `opennav_row_coverage` | String |
+| default_swath_type  | Default swath computation objective. Option: LENGTH, COVERAGE, NUMBER, NUMBER_MODIFIED for `opennav_coverage`; Option: OFFSET, CENTER, ROWSARESWATHS for `opennav_row_coverage` | String |
+| default_tsp_d_tol  | Distance (m) under which a point counts as lying on a border when the route graph is built. Also used to link the cells of a decomposed field | double |
+| default_tsp_redirect_swaths  | Whether the TSP route may drive a swath in either direction | bool |
+| default_tsp_search_for_optimum  | Whether the TSP solver uses guided local search, which runs until the time limit | bool |
+| default_tsp_time_limit  | TSP solver time limit (s), for each cell of a decomposed field | int |
 | default_turn_point_distance  | Distance between points in path turns between swaths  | double |
 | default_offset  | Offset to use for computing swaths from annotated rows. Only for `opennav_row_coverage` | double |
 | order_ids  | For `opennav_row_coverage`, whether to reorder the parsed rows in the order of their `id`s | bool |
@@ -134,18 +154,31 @@ All type string.
 | InputPort         | Description       | Type   |
 |-------------------|-------------------|--------|
 | generate_headland | Whether to remove headland from field for coverage | bool |
+| generate_decomp   | Whether to decompose the field into cells | bool |
+| decomp_mode_type  | Decomposition mode: NONE, TRAPEZOIDAL, BOUSTROPHEDON. Unset uses the server default | string |
+| decomp_split_angle | Direction of the decomposition's split lines (rad). 0 uses the server default | double |
 | generate_route    | Whether to generate ordered route of swaths     | bool |
 | generate_path     | Whether to generate a path connecting ordered route swaths     | bool |
+| route_mode_type   | Route mode: BOUSTROPHEDON, SNAKE, SPIRAL, CUSTOM, TSP. Unset uses the server defaults | string |
+| tsp_redirect_swaths | Whether the TSP route may drive a swath in either direction | bool |
+| tsp_time_limit    | TSP solver time limit (s) | int |
+| tsp_search_for_optimum | Whether the TSP solver uses guided local search | bool |
+| tsp_d_tol         | Distance (m) under which a point counts as lying on a border in the route graph | double |
+| use_start_pose    | Whether to start the route at `start_pose` | bool |
+| start_pose        | Start pose in the field's coordinates, e.g. `"0.5;0.5;0.0"` | `geometry_msgs/Point` |
 | file_field        | The filepath to the field GML     | string |
-| file_field_id     | The ID of the GML file to use     | int |
-| polygons          | The polygonsof the field     | `vector<geometry_msgs/Polygon>` |
-| polygons_frame_id | The polygon's frame of reference   | string |
+| file_field_id     | The ID of the GML file to use (currently not used)     | int |
+| polygons          | The polygons of the field     | `vector<geometry_msgs/Polygon>` |
+| polygons_frame_id | The polygon's frame of reference. For GPS, the coordinate system, e.g. `EPSG:4326`   | string |
+
+The headland, swath and path modes and `route_headland_width` have no ports, so requests from the behavior tree use the server's defaults for them.
 
 
 | OutputPort        | Description       | Type   |
 |-------------------|-------------------|--------|
-| error_code_id | The complete coverage error code"     | uint |
-| planning_time | The time to compute coverage plan     | double |
+| error_code_id | The complete coverage error code     | uint |
+| error_msg     | Error message when the action client times out or the goal is rejected     | string |
+| planning_time | The time to compute coverage plan     | `builtin_interfaces/Duration` |
 | nav_path      | The coverage plan as a nav_msgs/Path to track directly     | `nav_msgs/Path` |
 | coverage_path | The coverage plan as an ordered set of swaths and route connections     | `opennav_coverage_msgs/PathComponents` |
 
@@ -163,13 +196,13 @@ to be populated. For example, if the skip ids were set to {1, 3} for five rows t
 
 ### Swath Generation
 
-As noted about `opennav_row_coverage` provides three ways to compute swaths which are `CENTER`, `OFFSET` and `SWATHSAREROWS`.
+As noted about `opennav_row_coverage` provides three ways to compute swaths which are `CENTER`, `OFFSET` and `ROWSARESWATHS`.
 
 The `CENTER` generator iterates through each row, calculating a center between consecutive rows.
 
 The `OFFSET` generator iterates through each row, calculating a relative offset between consecutive rows.
 
-The `SWATHSAREROWS` generator iterates through each row and uses that row as the swath.
+The `ROWSARESWATHS` generator iterates through each row and uses that row as the swath.
 
 
 ## Citation
@@ -208,8 +241,8 @@ If you use this work, please make sure to cite both Nav2 and Fields2Cover:
 
 Within Fields2Cover [outlined here](https://github.com/Fields2Cover/Fields2Cover/issues/73):
 - [ ] Optional starting / goal point on the field
-- [ ] Voids in field
-- [ ] Non-convex shaped fields
+- [x] Voids in field
+- [x] Non-convex shaped fields
 - [ ] Option to have turns be promised to be within polygon for confined spaces
 - [ ] Overlapping operational segments when overlapping is desirable
 - [ ] Around-border option
