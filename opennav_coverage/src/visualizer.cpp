@@ -36,7 +36,7 @@ void Visualizer::visualize(
   const Field & total_field, const Field & no_headland_field,
   const Point & ref_pt, const nav_msgs::msg::Path & nav_path,
   const Swaths swaths, const std_msgs::msg::Header & header,
-  const Path & headland_path)
+  const std::vector<Point> & headland_loop)
 {
   // F2C strips out reference point of all data, so we need to readd it
   // so that our visualizations mirror the true transformed output
@@ -112,7 +112,7 @@ void Visualizer::visualize(
     output_hl->header.stamp = header.stamp;
     output_hl->header.frame_id = GLOBAL_FRAME;
 
-    if (headland_path.size() == 0) {
+    if (headland_loop.empty()) {
       output_hl->action = visualization_msgs::msg::Marker::DELETEALL;
     } else {
       output_hl->action = visualization_msgs::msg::Marker::ADD;
@@ -122,11 +122,9 @@ void Visualizer::visualize(
       output_hl->color.r = 1.0;
       output_hl->color.a = 1.0;
 
-      for (const auto & s : headland_path) {
-        output_hl->points.push_back(util::pointToPoint32(util::toMsg(s.point + ref_pt)));
+      for (const auto & p : headland_loop) {
+        output_hl->points.push_back(util::pointToPoint32(util::toMsg(p + ref_pt)));
       }
-      output_hl->points.push_back(
-        util::pointToPoint32(util::toMsg(headland_path.back().atEnd() + ref_pt)));
     }
 
     headland_swaths_pub_->publish(std::move(output_hl));

@@ -618,9 +618,8 @@ TEST(UtilsTests, TesttoNavPathMsgHLSwathDensified)
   EXPECT_GT(nav_path.poses.size(), 5u);
 }
 
-// Headland perimeter loop is built from a field boundary as HL_SWATH states,
-// starting at the boundary vertex closest to the given anchor.
-TEST(UtilsTests, TesttoHeadlandPerimeterPath)
+// Headland loop follows a field boundary, starting and ending at the vertex closest to the anchor.
+TEST(UtilsTests, TesttoHeadlandLoop)
 {
   F2CLinearRing ring;
   ring.addPoint(0.0, 0.0);
@@ -630,16 +629,69 @@ TEST(UtilsTests, TesttoHeadlandPerimeterPath)
   ring.addPoint(0.0, 0.0);
   Field area(ring);
 
-  // Anchor closest to (10, 10) -> loop should start there.
-  Path path = util::toHeadlandPerimeterPath(area, 1.0, Point(9.0, 9.0));
+  const auto loop = util::toHeadlandLoop(area, Point(9.0, 9.0));
 
-  EXPECT_EQ(path.size(), 4u);
-  for (const auto & s : path.getStates()) {
-    EXPECT_EQ(s.type, f2c::types::PathSectionType::HL_SWATH);
-    EXPECT_NEAR(s.velocity, 1.0, 1e-6);
+  ASSERT_EQ(loop.size(), 5u);
+  EXPECT_NEAR(loop.front().getX(), 10.0, 1e-6);
+  EXPECT_NEAR(loop.front().getY(), 10.0, 1e-6);
+  EXPECT_NEAR(loop.back().distance(loop.front()), 0.0, 1e-6);
+}
+
+// Driven first, the loop replaces the leg from the start pose; driven last, it goes before the
+// leg to the end pose.
+TEST(UtilsTests, TestAddHeadlandLoopToRoute)
+{
+  const std::vector<Point> loop{Point(0, 0), Point(1, 0), Point(0, 0)};
+  F2CSwaths swaths;
+  swaths.emplace_back(F2CLineString({Point(0, 1), Point(5, 1)}), 1.0);
+
+  F2CRoute first_route;
+  first_route.addConnectedSwaths(F2CMultiPoint({Point(-1, -1), Point(0, 1)}), swaths);
+  util::addHeadlandLoopToRoute(first_route, loop, true);
+  ASSERT_EQ(first_route.getConnection(0).size(), 4u);
+  EXPECT_EQ(first_route.getConnection(0)[0], Point(-1, -1));
+  EXPECT_EQ(first_route.getConnection(0)[1], Point(0, 0));
+  EXPECT_EQ(first_route.getConnection(0)[2], Point(1, 0));
+
+  F2CRoute last_route;
+  last_route.addConnectedSwaths(F2CMultiPoint(), swaths);
+  last_route.addConnection(Point(9, 9));
+  util::addHeadlandLoopToRoute(last_route, loop, false);
+  ASSERT_EQ(last_route.sizeConnections(), 2u);
+  ASSERT_EQ(last_route.getLastConnection().size(), 4u);
+  EXPECT_EQ(last_route.getLastConnection()[1], Point(1, 0));
+  EXPECT_EQ(last_route.getLastConnection()[3], Point(9, 9));
+}
+
+// Fields2Cover rounds the loop's corners, so the heading never jumps at a corner.
+TEST(UtilsTests, TestHeadlandLoopPathIsRounded)
+{
+  F2CLinearRing ring;
+  ring.addPoint(0.0, 0.0);
+  ring.addPoint(20.0, 0.0);
+  ring.addPoint(20.0, 20.0);
+  ring.addPoint(0.0, 20.0);
+  ring.addPoint(0.0, 0.0);
+  Field area(ring);
+
+  F2CSwaths swaths;
+  // Ends on the boundary, as a swath does, so the loop's four corners are what is measured
+  swaths.emplace_back(F2CLineString({Point(5, 0), Point(15, 0)}), 1.0);
+  F2CRoute route;
+  route.addConnectedSwaths(F2CMultiPoint(), swaths);
+  util::addHeadlandLoopToRoute(
+    route, util::toHeadlandLoop(area, swaths.back().endPoint()), false);
+
+  F2CRobot robot(1.0, 1.0, 1.0 / 2.0);
+  f2c::pp::DubinsCurves turn;
+  const Path path = f2c::pp::PathPlanning::planPath(robot, route, turn);
+
+  size_t turns = 0;
+  for (size_t i = 1; i < path.size(); ++i) {
+    EXPECT_LT(F2CPoint::getAngleDiffAbs(path[i].angle, path[i - 1].angle), 0.5) << i;
+    turns += path[i].type == f2c::types::PathSectionType::TURN;
   }
-  EXPECT_NEAR(path[0].point.getX(), 10.0, 1e-6);
-  EXPECT_NEAR(path[0].point.getY(), 10.0, 1e-6);
+  EXPECT_GT(turns, 0u);
 }
 
 // A straight swath is a single F2C v2 state, so its message must end where the swath ends.
