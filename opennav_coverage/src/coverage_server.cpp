@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <optional>
+#include <vector>
 
 #include "opennav_coverage/coverage_server.hpp"
 
@@ -252,7 +253,7 @@ void CoverageServer::computeCoveragePath()
     header.stamp = now();
     header.frame_id = frame_id;
     Path path;
-    Path headland_path;  // kept for visualization after being spliced into path
+    std::vector<Point> headland_loop;  // kept for visualization
     // Optional: also drive the headland perimeter; needs the full route+path pipeline.
     const bool do_headland_swaths =
       goal->generate_headland_swaths || default_generate_headland_swaths_;
@@ -275,37 +276,38 @@ void CoverageServer::computeCoveragePath()
         throw CoverageException("Route planner returned an empty route.");
       }
 
+      // Optional headland pass(es), driven as a route connection: F2C rounds the corners
+      // and joins them to the swaths. Loops start near where they join the route.
+      if (do_headland_swaths && goal->generate_path) {
+        const Point anchor = goal->headland_first ?
+          route.getSwaths(0).at(0).startPoint() : route.getLastSwaths().back().endPoint();
+        if (goal->headland_full_coverage) {
+          // Concentric passes, built inner to outer from the anchor
+          const auto rings = headland_gen_->generateHeadlandSwaths(
+            field, robot_params_->getOperationWidth(), goal->headland_mode);
+          for (auto ring = rings.rbegin(); ring != rings.rend(); ++ring) {
+            for (size_t c = 0; c < ring->size(); ++c) {
+              const auto loop = util::toHeadlandLoop(
+                ring->getGeometry(c), headland_loop.empty() ? anchor : headland_loop.back());
+              headland_loop.insert(headland_loop.end(), loop.begin(), loop.end());
+            }
+          }
+        } else {
+          // Single perimeter pass along the headland's inner boundary
+          headland_loop = util::toHeadlandLoop(field_no_headland, anchor);
+        }
+        if (goal->headland_first) {
+          // Reversed so it ends on the inner pass next to the first swath.
+          // Copied, not std::reverse: swapping F2C v2.1.1 Points crashes.
+          headland_loop = std::vector<Point>(headland_loop.rbegin(), headland_loop.rend());
+        }
+        util::addHeadlandLoopToRoute(route, headland_loop, goal->headland_first);
+      }
+
       // (4) Optional: Generate connection turns between ordered swaths
       // Converts UTM back to GPS, if necessary, for action returns
       if (goal->generate_path) {
         path = path_gen_->generatePath(route, goal->path_mode);
-
-        // Prepend/append the headland pass(es); loops start near the route to minimize the jump.
-        if (do_headland_swaths) {
-          const double cruise_vel = robot_params_->getRobot().getCruiseVel();
-          if (goal->headland_full_coverage) {
-            // Concentric passes (outer to inner) sweeping the whole band
-            const auto rings = headland_gen_->generateHeadlandSwaths(
-              field, robot_params_->getOperationWidth(), goal->headland_mode);
-            for (const auto & ring : rings) {
-              for (size_t c = 0; c < ring.size(); ++c) {
-                headland_path += util::toHeadlandPerimeterPath(
-                  ring.getGeometry(c), cruise_vel, path[0].point);
-              }
-            }
-          } else {
-            // Single perimeter pass along the headland's inner boundary
-            headland_path = util::toHeadlandPerimeterPath(
-              field_no_headland, cruise_vel, path[0].point);
-          }
-          if (goal->headland_first) {
-            Path combined = headland_path;
-            combined += path;
-            path = combined;
-          } else {
-            path += headland_path;
-          }
-        }
 
         result->coverage_path =
           util::toCoveragePathMsg(path, master_field, header, cartesian_frame_);
@@ -331,7 +333,7 @@ void CoverageServer::computeCoveragePath()
     visualizer_->visualize(
       field, field_no_headland, master_field.getRefPoint(),
       util::toCartesianNavPathMsg(path, header, path_gen_->getTurnPointDistance()),
-      swaths, header, headland_path);
+      swaths, header, headland_loop);
     action_server_->succeeded_current(result);
   } catch (CoverageException & e) {
     RCLCPP_ERROR(get_logger(), "Invalid mode set: %s", e.what());
